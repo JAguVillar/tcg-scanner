@@ -1,6 +1,6 @@
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as ImageManipulator from "expo-image-manipulator";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Dimensions,
@@ -11,326 +11,101 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { recognizeText } from "../lib/ocr";
-import {
-  formatGeneration,
-  getPokemonInfo,
-  PokemonInfo,
-} from "../lib/pokeapi";
+import { checkServer, matchCard, MatchResult } from "../lib/hash-matcher";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
-// ─── Lista de Pokémon para matching ───
-const KNOWN_POKEMON = [
-  "Bulbasaur",
-  "Ivysaur",
-  "Venusaur",
-  "Charmander",
-  "Charmeleon",
-  "Charizard",
-  "Squirtle",
-  "Wartortle",
-  "Blastoise",
-  "Caterpie",
-  "Metapod",
-  "Butterfree",
-  "Weedle",
-  "Kakuna",
-  "Beedrill",
-  "Pidgey",
-  "Pidgeotto",
-  "Pidgeot",
-  "Rattata",
-  "Raticate",
-  "Spearow",
-  "Fearow",
-  "Ekans",
-  "Arbok",
-  "Pikachu",
-  "Raichu",
-  "Sandshrew",
-  "Sandslash",
-  "Nidoran",
-  "Nidorina",
-  "Nidoqueen",
-  "Nidorino",
-  "Nidoking",
-  "Clefairy",
-  "Clefable",
-  "Vulpix",
-  "Ninetales",
-  "Jigglypuff",
-  "Wigglytuff",
-  "Zubat",
-  "Golbat",
-  "Oddish",
-  "Gloom",
-  "Vileplume",
-  "Paras",
-  "Parasect",
-  "Venonat",
-  "Venomoth",
-  "Diglett",
-  "Dugtrio",
-  "Meowth",
-  "Persian",
-  "Psyduck",
-  "Golduck",
-  "Mankey",
-  "Primeape",
-  "Growlithe",
-  "Arcanine",
-  "Poliwag",
-  "Poliwhirl",
-  "Poliwrath",
-  "Abra",
-  "Kadabra",
-  "Alakazam",
-  "Machop",
-  "Machoke",
-  "Machamp",
-  "Bellsprout",
-  "Weepinbell",
-  "Victreebel",
-  "Tentacool",
-  "Tentacruel",
-  "Geodude",
-  "Graveler",
-  "Golem",
-  "Ponyta",
-  "Rapidash",
-  "Slowpoke",
-  "Slowbro",
-  "Magnemite",
-  "Magneton",
-  "Farfetchd",
-  "Doduo",
-  "Dodrio",
-  "Seel",
-  "Dewgong",
-  "Grimer",
-  "Muk",
-  "Shellder",
-  "Cloyster",
-  "Gastly",
-  "Haunter",
-  "Gengar",
-  "Onix",
-  "Drowzee",
-  "Hypno",
-  "Krabby",
-  "Kingler",
-  "Voltorb",
-  "Electrode",
-  "Exeggcute",
-  "Exeggutor",
-  "Cubone",
-  "Marowak",
-  "Hitmonlee",
-  "Hitmonchan",
-  "Lickitung",
-  "Koffing",
-  "Weezing",
-  "Rhyhorn",
-  "Rhydon",
-  "Chansey",
-  "Tangela",
-  "Kangaskhan",
-  "Horsea",
-  "Seadra",
-  "Goldeen",
-  "Seaking",
-  "Staryu",
-  "Starmie",
-  "Mr. Mime",
-  "Scyther",
-  "Jynx",
-  "Electabuzz",
-  "Magmar",
-  "Pinsir",
-  "Tauros",
-  "Magikarp",
-  "Gyarados",
-  "Lapras",
-  "Ditto",
-  "Eevee",
-  "Vaporeon",
-  "Jolteon",
-  "Flareon",
-  "Porygon",
-  "Omanyte",
-  "Omastar",
-  "Kabuto",
-  "Kabutops",
-  "Aerodactyl",
-  "Snorlax",
-  "Articuno",
-  "Zapdos",
-  "Moltres",
-  "Dratini",
-  "Dragonair",
-  "Dragonite",
-  "Mewtwo",
-  "Mew",
-  "Chikorita",
-  "Cyndaquil",
-  "Totodile",
-  "Togepi",
-  "Lugia",
-  "Ho-Oh",
-  "Celebi",
-  "Treecko",
-  "Torchic",
-  "Mudkip",
-  "Gardevoir",
-  "Rayquaza",
-  "Lucario",
-  "Garchomp",
-  "Greninja",
-  "Sylveon",
-  "Mimikyu",
-  "Espeon",
-  "Umbreon",
-  "Leafeon",
-  "Glaceon",
-  "Tyranitar",
-  "Salamence",
-  "Metagross",
-  "Dialga",
-  "Palkia",
-  "Giratina",
-  "Darkrai",
-  "Arceus",
-  "Zoroark",
-  "Hydreigon",
-  "Reshiram",
-  "Zekrom",
-  "Kyurem",
-  "Xerneas",
-  "Yveltal",
-  "Zygarde",
-  "Decidueye",
-  "Incineroar",
-  "Primarina",
-  "Solgaleo",
-  "Lunala",
-  "Necrozma",
-  "Zacian",
-  "Zamazenta",
-  "Eternatus",
-  "Calyrex",
-  "Koraidon",
-  "Miraidon",
-];
+const TYPE_COLORS: Record<string, string> = {
+  fire: "#F08030",
+  water: "#6890F0",
+  grass: "#78C850",
+  electric: "#F8D030",
+  psychic: "#F85888",
+  ice: "#98D8D8",
+  dragon: "#7038F8",
+  dark: "#705848",
+  fairy: "#EE99AC",
+  fighting: "#C03028",
+  poison: "#A040A0",
+  ground: "#E0C068",
+  flying: "#A890F0",
+  bug: "#A8B820",
+  rock: "#B8A038",
+  ghost: "#705898",
+  steel: "#B8B8D0",
+  normal: "#A8A878",
+  colorless: "#A8A878",
+};
 
-type ScanStep = "name" | "number" | "done";
-
-interface ScanResult {
-  nameText: string;
-  numberText: string;
-  pokemonName: string | null;
-  cardNumber: string | null;
-  pokemonInfo: PokemonInfo | null;
-  error?: string;
-}
+const CONFIDENCE_CONFIG = {
+  high: { icon: "🎯", label: "Match exacto", color: "#4CAF50" },
+  medium: { icon: "🔍", label: "Match probable", color: "#FF9800" },
+  low: { icon: "❓", label: "Match incierto", color: "#f44336" },
+};
 
 export default function ScannerScreen() {
   const [permission, requestPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(false);
-  const [scanStep, setScanStep] = useState<ScanStep>("name");
-  const [result, setResult] = useState<ScanResult | null>(null);
+  const [result, setResult] = useState<MatchResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
-  const [tempNameData, setTempNameData] = useState<{
-    text: string;
-    name: string | null;
-    info: PokemonInfo | null;
-  } | null>(null);
+  const [serverOk, setServerOk] = useState<boolean | null>(null);
   const cameraRef = useRef<CameraView>(null);
+
+  // Verificar servidor al iniciar
+  useEffect(() => {
+    checkServer().then(setServerOk);
+  }, []);
 
   const takePicture = useCallback(async () => {
     if (!cameraRef.current || scanning) return;
 
     setScanning(true);
+    setResult(null);
+    setError(null);
 
     try {
-      const photo = await cameraRef.current.takePictureAsync({
-        quality: 0.8,
-      });
-
+      const photo = await cameraRef.current.takePictureAsync({ quality: 0.8 });
       if (!photo) throw new Error("No se pudo capturar la foto");
 
-
-      // Zona de escaneo: rectángulo central (40% ancho, 15% alto, centrado)
-      const scanZoneWidth = 0.7;
-      const scanZoneHeight = 0.12;
-      const scanZoneLeft = (1 - scanZoneWidth) / 2;
-      const scanZoneTop = (1 - scanZoneHeight) / 2;
-
-      const cropped = await ImageManipulator.manipulateAsync(
+      // Optimizar para enviar al servidor
+      const optimized = await ImageManipulator.manipulateAsync(
         photo.uri,
         [
           {
             crop: {
-              originX: Math.round(photo.width * scanZoneLeft),
-              originY: Math.round(photo.height * scanZoneTop),
-              width: Math.round(photo.width * scanZoneWidth),
-              height: Math.round(photo.height * scanZoneHeight),
+              originX: Math.round(photo.width * 0.2),
+              originY: Math.round(photo.height * 0.25),
+              width: Math.round(photo.width * 0.6),
+              height: Math.round(photo.height * 0.45),
             },
           },
           { resize: { width: 600 } },
         ],
-        { format: ImageManipulator.SaveFormat.PNG, compress: 1 },
+        { format: ImageManipulator.SaveFormat.JPEG, compress: 0.8 },
       );
 
-      setCapturedImage(cropped.uri);
-      const ocrText = await recognizeText(cropped.uri);
+      setCapturedImage(optimized.uri);
 
-      if (scanStep === "name") {
-        // === PASO 1: Escanear nombre ===
-        const pokemonName = extractPokemonName(ocrText);
-
-        // Consultar PokéAPI si se encontró un nombre
-        let pokemonInfo: PokemonInfo | null = null;
-        if (pokemonName) {
-          pokemonInfo = await getPokemonInfo(pokemonName);
-        }
-
-        setTempNameData({ text: ocrText, name: pokemonName, info: pokemonInfo });
-        setScanStep("number");
-      } else if (scanStep === "number") {
-        // === PASO 2: Escanear número ===
-        const cardNumber = extractCardNumber(ocrText);
-
-        setResult({
-          nameText: tempNameData?.text || "",
-          numberText: ocrText,
-          pokemonName: tempNameData?.name || null,
-          cardNumber,
-          pokemonInfo: tempNameData?.info || null,
-        });
-        setScanStep("done");
-      }
-    } catch (error: any) {
-      console.error("Error al escanear:", error);
-      setResult({
-        nameText: tempNameData?.text || "",
-        numberText: "",
-        pokemonName: tempNameData?.name || null,
-        cardNumber: null,
-        pokemonInfo: tempNameData?.info || null,
-        error: error.message,
-      });
-      setScanStep("done");
+      // Enviar al servidor para matching
+      const matchResult = await matchCard(optimized.uri);
+      setResult(matchResult);
+    } catch (err: any) {
+      setError(err.message);
     } finally {
       setScanning(false);
     }
-  }, [scanning, scanStep, tempNameData]);
+  }, [scanning]);
 
   const resetScan = () => {
     setResult(null);
+    setError(null);
     setCapturedImage(null);
-    setTempNameData(null);
-    setScanStep("name");
+  };
+
+  const getTypeColor = (types: string[]): string => {
+    const first = types[0]?.toLowerCase();
+    return TYPE_COLORS[first] || "#e94560";
   };
 
   // ─── Permisos ───
@@ -359,87 +134,104 @@ export default function ScannerScreen() {
     );
   }
 
-  // ─── Resultado final ───
-  if (scanStep === "done" && result) {
+  // ─── Resultado ───
+  if (result || error) {
+    const best = result?.best_match;
+    const conf = result ? CONFIDENCE_CONFIG[result.confidence] : null;
+    const accent = best ? getTypeColor(best.types) : "#e94560";
+
     return (
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.resultContainer}
       >
-        <Text style={styles.title}>Resultado</Text>
-
+        {/* Preview */}
         {capturedImage && (
-          <View style={styles.cropPreviewBox}>
-            <Text style={styles.cropLabel}>Zona escaneada:</Text>
-            <Image source={{ uri: capturedImage }} style={styles.cropImage} />
-          </View>
+          <Image source={{ uri: capturedImage }} style={styles.previewImage} />
         )}
 
-        {result.error ? (
+        {error ? (
           <View style={styles.card}>
             <Text style={styles.cardIcon}>⚠️</Text>
-            <Text style={styles.errorText}>{result.error}</Text>
+            <Text style={styles.errorText}>{error}</Text>
           </View>
-        ) : (
-          <View style={styles.card}>
-            <Text style={styles.cardIcon}>
-              {result.pokemonName ? "✅" : "🔍"}
-            </Text>
+        ) : best && conf ? (
+          <>
+            {/* Confianza */}
+            <View
+              style={[
+                styles.confBadge,
+                {
+                  backgroundColor: conf.color + "20",
+                  borderColor: conf.color + "60",
+                },
+              ]}
+            >
+              <Text style={{ fontSize: 18 }}>{conf.icon}</Text>
+              <Text style={[styles.confText, { color: conf.color }]}>
+                {conf.label}
+              </Text>
+              <Text style={styles.confDist}>Distancia: {best.distance}</Text>
+            </View>
 
-            {/* Nombre del Pokémon */}
-            <Text style={styles.label}>Pokémon</Text>
-            <Text style={styles.pokemonName}>
-              {result.pokemonName || "No detectado"}
-            </Text>
+            {/* Carta principal */}
+            <View style={[styles.card, { borderColor: accent + "40" }]}>
+              {/* Imagen de referencia de la carta */}
+              <Image source={{ uri: best.image }} style={styles.cardRefImage} />
 
-            {/* Info de PokéAPI */}
-            {result.pokemonInfo && (
-              <View style={styles.pokeInfoRow}>
-                <View style={styles.pokeInfoBadge}>
-                  <Text style={styles.pokeInfoLabel}>Pokédex</Text>
-                  <Text style={styles.pokeInfoValue}>
-                    #{result.pokemonInfo.nationalDex}
-                  </Text>
-                </View>
-                <View style={styles.pokeInfoBadge}>
-                  <Text style={styles.pokeInfoLabel}>Generación</Text>
-                  <Text style={styles.pokeInfoValue}>
-                    {formatGeneration(result.pokemonInfo.generationNumber)}
-                  </Text>
+              <Text style={[styles.pokemonName, { color: accent }]}>
+                {best.name}
+              </Text>
+              <Text style={styles.setName}>{best.set}</Text>
+              <Text style={styles.seriesName}>{best.series}</Text>
+
+              <View style={styles.row}>
+                <Text style={styles.hp}>{best.hp} HP</Text>
+                <View style={styles.typesRow}>
+                  {best.types.map((t, i) => (
+                    <View
+                      key={i}
+                      style={[
+                        styles.typeBadge,
+                        {
+                          backgroundColor:
+                            TYPE_COLORS[t.toLowerCase()] || "#888",
+                        },
+                      ]}
+                    >
+                      <Text style={styles.typeText}>{t}</Text>
+                    </View>
+                  ))}
                 </View>
               </View>
-            )}
 
-            <View style={styles.rawBox}>
-              <Text style={styles.rawLabel}>OCR nombre:</Text>
-              <Text style={styles.rawText}>
-                {result.nameText || "(vacío)"}
-              </Text>
+              <Text style={styles.cardId}>ID: {best.id}</Text>
             </View>
 
-            {/* Número de carta */}
-            <Text style={[styles.label, { marginTop: 16 }]}>
-              Número de carta
-            </Text>
-            <Text style={styles.cardNumber}>
-              {result.cardNumber || "No detectado"}
-            </Text>
-            <View style={styles.rawBox}>
-              <Text style={styles.rawLabel}>OCR número:</Text>
-              <Text style={styles.rawText}>
-                {result.numberText || "(vacío)"}
-              </Text>
-            </View>
-
-            {!result.pokemonName && !result.cardNumber && (
-              <Text style={styles.tipText}>
-                💡 Tips: buena luz, carta recta, dentro del recuadro
-              </Text>
+            {/* Otros matches */}
+            {result!.all_matches.length > 1 && (
+              <View style={styles.card}>
+                <Text style={styles.sectionTitle}>Otros posibles matches</Text>
+                {result!.all_matches.slice(1).map((m, i) => (
+                  <View key={i} style={styles.altMatch}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.altName}>{m.name}</Text>
+                      <Text style={styles.altSet}>
+                        {m.set} · {m.series}
+                      </Text>
+                    </View>
+                    <Text style={styles.altDist}>{m.distance}</Text>
+                  </View>
+                ))}
+              </View>
             )}
-          </View>
-        )}
+          </>
+        ) : null}
 
-        <TouchableOpacity style={styles.btn} onPress={resetScan}>
+        <TouchableOpacity
+          style={[styles.btn, { backgroundColor: accent }]}
+          onPress={resetScan}
+        >
           <Text style={styles.btnText}>Escanear otra carta</Text>
         </TouchableOpacity>
       </ScrollView>
@@ -449,299 +241,127 @@ export default function ScannerScreen() {
   // ─── Cámara ───
   return (
     <View style={styles.container}>
-      <CameraView ref={cameraRef} style={styles.camera} facing="back" />
+      <CameraView ref={cameraRef} style={styles.camera} facing="back">
+        <View style={styles.overlay}>
+          <Text style={styles.title}>Pokémon Scanner</Text>
+          <Text style={styles.subtitle}>Apuntá la carta completa</Text>
 
-      {/* Overlay elements con posicionamiento absoluto */}
-      <View style={styles.overlayContainer}>
-        {/* Header */}
-        <View style={styles.header}>
-          <Text style={styles.stepIndicator}>
-            {scanStep === "name" ? "1/2" : "2/2"}
-          </Text>
-          <Text style={styles.title}>
-            {scanStep === "name" ? "Escanear Nombre" : "Escanear Número"}
-          </Text>
-          <Text style={styles.subtitle}>
-            {scanStep === "name"
-              ? "Acercá la cámara al nombre del Pokémon"
-              : "Acercá la cámara al número de la carta"}
-          </Text>
-        </View>
-
-        {/* Info del paso anterior */}
-        {scanStep === "number" && tempNameData && (
-          <View style={styles.stepInfo}>
-            <Text style={styles.stepInfoText}>
-              ✓ {tempNameData.name || tempNameData.text || "?"}
-              {tempNameData.info &&
-                ` · #${tempNameData.info.nationalDex} · ${formatGeneration(tempNameData.info.generationNumber)}`}
+          {/* Estado del servidor */}
+          <View
+            style={[
+              styles.serverBadge,
+              {
+                backgroundColor:
+                  serverOk === null ? "#666" : serverOk ? "#4CAF50" : "#f44336",
+              },
+            ]}
+          >
+            <Text style={styles.serverText}>
+              {serverOk === null
+                ? "⏳ Conectando..."
+                : serverOk
+                  ? "🟢 Servidor OK"
+                  : "🔴 Sin servidor"}
             </Text>
           </View>
-        )}
-
-        {/* Zona de escaneo central - posición absoluta en el centro exacto */}
-        <View style={styles.scanZoneWrapper}>
-          <View style={styles.scanZone}>
-            <View style={[styles.scanCorner, styles.scanTopLeft]} />
-            <View style={[styles.scanCorner, styles.scanTopRight]} />
-            <View style={[styles.scanCorner, styles.scanBottomLeft]} />
-            <View style={[styles.scanCorner, styles.scanBottomRight]} />
-            <Text style={styles.scanZoneText}>
-              {scanStep === "name" ? "📛 NOMBRE" : "🔢 NÚMERO"}
-            </Text>
-          </View>
-          <Text style={styles.scanHint}>
-            {scanStep === "name"
-              ? "Que el nombre ocupe todo el recuadro"
-              : "Ej: 019/088"}
-          </Text>
         </View>
 
-        {/* Controles */}
+        {/* Marco guía */}
+        <View style={styles.guideFrame}>
+          <View style={[styles.corner, styles.topLeft]} />
+          <View style={[styles.corner, styles.topRight]} />
+          <View style={[styles.corner, styles.bottomLeft]} />
+          <View style={[styles.corner, styles.bottomRight]} />
+        </View>
+
         <View style={styles.controls}>
           {scanning ? (
             <View style={styles.scanningBox}>
               <ActivityIndicator size="large" color="#fff" />
-              <Text style={styles.scanningText}>Leyendo...</Text>
+              <Text style={styles.scanningText}>Comparando hashes...</Text>
             </View>
           ) : (
-            <TouchableOpacity style={styles.captureBtn} onPress={takePicture}>
+            <TouchableOpacity
+              style={[styles.captureBtn, !serverOk && { opacity: 0.4 }]}
+              onPress={takePicture}
+              disabled={!serverOk}
+            >
               <View style={styles.captureBtnInner} />
             </TouchableOpacity>
           )}
         </View>
-      </View>
+      </CameraView>
     </View>
   );
 }
 
-// ─── Lógica de extracción de número de carta ───
-function extractCardNumber(rawText: string): string | null {
-  if (!rawText || rawText.trim().length === 0) return null;
-
-  // Buscar patrón XXX/XXX (número de carta típico de Pokémon TCG)
-  const match = rawText.match(/(\d{1,3})\s*[\/\\]\s*(\d{1,3})/);
-  if (match) {
-    return `${match[1]}/${match[2]}`;
-  }
-
-  // Buscar solo números si no hay formato típico
-  const numbers = rawText.match(/\d{1,3}/g);
-  if (numbers && numbers.length >= 1) {
-    return numbers.join("/");
-  }
-
-  return null;
-}
-
-// ─── Lógica de extracción de nombre ───
-function extractPokemonName(rawText: string): string | null {
-  if (!rawText || rawText.trim().length === 0) return null;
-
-  // Separar por líneas para procesar
-  const lines = rawText.split(/[\r\n]+/);
-
-  // Filtrar líneas que son de evolución (no contienen el nombre principal)
-  const evolutionPatterns = [
-    /evoluciona\s+de/i,
-    /evolves\s+from/i,
-    /evolucion/i,
-    /fase\s*\d/i,
-    /stage\s*\d/i,
-    /básico/i,
-    /basic/i,
-  ];
-
-  // Buscar en líneas que NO sean de evolución primero
-  const mainLines = lines.filter(
-    (line) => !evolutionPatterns.some((pattern) => pattern.test(line)),
-  );
-
-  // Función para buscar pokémon en un texto
-  const findPokemonInText = (text: string): string | null => {
-    const cleaned = text
-      .replace(/[^a-zA-ZáéíóúñÁÉÍÓÚÑ\s\-'.]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-
-    if (cleaned.length < 2) return null;
-
-    // Match exacto (case insensitive)
-    for (const pokemon of KNOWN_POKEMON) {
-      const escaped = pokemon.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const regex = new RegExp(`\\b${escaped}\\b`, "i");
-      if (regex.test(cleaned)) return pokemon;
-    }
-
-    // Fuzzy match (tolera 1-2 errores OCR)
-    const words = cleaned.split(/[\s\-]+/);
-    for (const pokemon of KNOWN_POKEMON) {
-      const target = pokemon.toLowerCase().replace(/[\s\-\.]/g, "");
-      for (const word of words) {
-        const w = word.toLowerCase();
-        if (Math.abs(w.length - target.length) > 2) continue;
-        if (target.length < 4) continue;
-
-        let diff = 0;
-        const minLen = Math.min(w.length, target.length);
-        for (let i = 0; i < minLen; i++) {
-          if (w[i] !== target[i]) diff++;
-          if (diff > 2) break;
-        }
-        diff += Math.abs(w.length - target.length);
-        if (diff <= 2) return pokemon;
-      }
-    }
-
-    return null;
-  };
-
-  // 1. Buscar en líneas principales (no de evolución)
-  for (const line of mainLines) {
-    const found = findPokemonInText(line);
-    if (found) return found;
-  }
-
-  // 2. Si no encontró en líneas principales, buscar en todo el texto
-  //    pero excluyendo lo que viene después de "evoluciona de" / "evolves from"
-  const textWithoutEvolution = rawText
-    .replace(/evoluciona\s+de\s+\w+/gi, "")
-    .replace(/evolves\s+from\s+\w+/gi, "");
-
-  const found = findPokemonInText(textWithoutEvolution);
-  if (found) return found;
-
-  // 3. Fallback: primera palabra que parezca nombre
-  const allWords = rawText
-    .replace(/[^a-zA-ZáéíóúñÁÉÍÓÚÑ\s\-'.]/g, " ")
-    .split(/[\s\-]+/);
-  const first = allWords.find(
-    (w) => w.length >= 3 && w.length <= 20 && /^[A-Z]/.test(w),
-  );
-
-  return first || null;
-}
-
 // ─── Estilos ───
+const FRAME_W = SCREEN_WIDTH * 0.78;
+const C = 30;
+
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#1a1a2e" },
   camera: { flex: 1 },
-  overlayContainer: {
-    ...StyleSheet.absoluteFillObject,
-    justifyContent: "flex-start",
-  },
 
-  header: {
-    paddingTop: 60,
-    paddingHorizontal: 20,
-    alignItems: "center",
-  },
   overlay: { paddingTop: 70, alignItems: "center" },
   title: {
-    fontSize: 24,
+    fontSize: 28,
     fontWeight: "800",
     color: "#fff",
     textAlign: "center",
-    marginTop: 8,
+    textShadowColor: "rgba(0,0,0,0.5)",
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 4,
   },
-  subtitle: {
-    fontSize: 14,
-    color: "rgba(255,255,255,0.6)",
-    marginTop: 6,
-    textAlign: "center",
-  },
-  stepIndicator: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#e94560",
-    backgroundColor: "rgba(233,69,96,0.2)",
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 12,
-    overflow: "hidden",
-  },
-  stepInfo: {
-    marginHorizontal: 20,
-    marginTop: 12,
-    backgroundColor: "rgba(76,175,80,0.2)",
-    borderRadius: 8,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: "rgba(76,175,80,0.5)",
-  },
-  stepInfoText: {
-    color: "#81c784",
-    fontSize: 14,
-    fontWeight: "600",
-    textAlign: "center",
-  },
+  subtitle: { fontSize: 15, color: "rgba(255,255,255,0.7)", marginTop: 6 },
 
-  // Zona de escaneo central - posición absoluta en el centro exacto de la pantalla
-  scanZoneWrapper: {
+  serverBadge: {
+    marginTop: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 20,
+  },
+  serverText: { color: "#fff", fontSize: 12, fontWeight: "600" },
+
+  guideFrame: {
     position: "absolute",
+    top: "22%",
+    left: (SCREEN_WIDTH - FRAME_W) / 2,
+    width: FRAME_W,
+    height: FRAME_W * 1.4,
+  },
+  corner: { position: "absolute", width: C, height: C },
+  topLeft: {
     top: 0,
-    bottom: 0,
     left: 0,
-    right: 0,
-    justifyContent: "center",
-    alignItems: "center",
-    pointerEvents: "none",
-  },
-  scanZone: {
-    width: SCREEN_WIDTH * 0.75,
-    height: 80,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: "rgba(255,255,255,0.05)",
-    borderRadius: 12,
-  },
-  scanCorner: {
-    position: "absolute",
-    width: 24,
-    height: 24,
-  },
-  scanTopLeft: {
-    top: -2,
-    left: -2,
     borderTopWidth: 4,
     borderLeftWidth: 4,
     borderColor: "#e94560",
     borderTopLeftRadius: 8,
   },
-  scanTopRight: {
-    top: -2,
-    right: -2,
+  topRight: {
+    top: 0,
+    right: 0,
     borderTopWidth: 4,
     borderRightWidth: 4,
     borderColor: "#e94560",
     borderTopRightRadius: 8,
   },
-  scanBottomLeft: {
-    bottom: -2,
-    left: -2,
+  bottomLeft: {
+    bottom: 0,
+    left: 0,
     borderBottomWidth: 4,
     borderLeftWidth: 4,
     borderColor: "#e94560",
     borderBottomLeftRadius: 8,
   },
-  scanBottomRight: {
-    bottom: -2,
-    right: -2,
+  bottomRight: {
+    bottom: 0,
+    right: 0,
     borderBottomWidth: 4,
     borderRightWidth: 4,
     borderColor: "#e94560",
     borderBottomRightRadius: 8,
-  },
-  scanZoneText: {
-    color: "#fff",
-    fontSize: 18,
-    fontWeight: "700",
-    letterSpacing: 2,
-  },
-  scanHint: {
-    color: "rgba(255,255,255,0.5)",
-    fontSize: 13,
-    marginTop: 12,
   },
 
   controls: {
@@ -770,108 +390,101 @@ const styles = StyleSheet.create({
   scanningBox: { alignItems: "center", gap: 10 },
   scanningText: { color: "#fff", fontSize: 16, fontWeight: "600" },
 
+  // Resultado
   resultContainer: {
-    padding: 20,
+    padding: 16,
     paddingTop: 60,
+    paddingBottom: 40,
     alignItems: "center",
-    justifyContent: "center",
-    flexGrow: 1,
+  },
+  previewImage: {
+    width: SCREEN_WIDTH * 0.45,
+    height: SCREEN_WIDTH * 0.63,
+    borderRadius: 12,
+    marginBottom: 16,
+    resizeMode: "contain",
   },
 
-  cropPreviewBox: {
-    width: "100%",
+  confBadge: {
+    flexDirection: "row",
     alignItems: "center",
-    marginBottom: 16,
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 20,
+    borderWidth: 1,
+    marginBottom: 12,
+    width: "100%",
+    justifyContent: "center",
   },
-  cropLabel: { fontSize: 12, color: "rgba(255,255,255,0.4)", marginBottom: 6 },
-  cropImage: {
-    width: SCREEN_WIDTH - 60,
-    height: 60,
-    borderRadius: 8,
-    resizeMode: "contain",
-    backgroundColor: "rgba(255,255,255,0.05)",
-  },
+  confText: { fontSize: 15, fontWeight: "700" },
+  confDist: { fontSize: 12, color: "rgba(255,255,255,0.5)" },
 
   card: {
     backgroundColor: "rgba(255,255,255,0.08)",
     borderRadius: 16,
-    padding: 24,
+    padding: 20,
     width: "100%",
-    alignItems: "center",
+    marginBottom: 12,
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.1)",
+    alignItems: "center",
+  },
+  cardRefImage: {
+    width: 120,
+    height: 168,
+    borderRadius: 8,
+    marginBottom: 12,
+    resizeMode: "contain",
   },
   cardIcon: { fontSize: 40, marginBottom: 8 },
-  label: { fontSize: 14, color: "rgba(255,255,255,0.6)", marginBottom: 4 },
   pokemonName: {
-    fontSize: 32,
+    fontSize: 28,
     fontWeight: "800",
-    color: "#e94560",
-    marginBottom: 8,
     textAlign: "center",
+    marginBottom: 4,
   },
-  cardNumber: {
-    fontSize: 24,
-    fontWeight: "700",
-    color: "#4fc3f7",
-    marginBottom: 8,
-    textAlign: "center",
-  },
-  pokeInfoRow: {
-    flexDirection: "row",
-    gap: 12,
-    marginBottom: 12,
-  },
-  pokeInfoBadge: {
-    backgroundColor: "rgba(233,69,96,0.15)",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 12,
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "rgba(233,69,96,0.3)",
-  },
-  pokeInfoLabel: {
-    fontSize: 10,
-    color: "rgba(255,255,255,0.5)",
-    marginBottom: 2,
-    textTransform: "uppercase",
-    letterSpacing: 1,
-  },
-  pokeInfoValue: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#fff",
-  },
-  errorText: { fontSize: 16, color: "#ff6b6b", textAlign: "center" },
-  warningText: {
-    fontSize: 16,
-    color: "#ffd93d",
-    textAlign: "center",
-    marginBottom: 12,
-  },
-  rawBox: {
-    width: "100%",
-    backgroundColor: "rgba(0,0,0,0.3)",
-    borderRadius: 10,
-    padding: 14,
-    marginTop: 12,
-  },
-  rawLabel: { fontSize: 12, color: "rgba(255,255,255,0.5)", marginBottom: 6 },
-  rawText: {
-    fontSize: 14,
-    color: "rgba(255,255,255,0.8)",
-    fontFamily: "monospace",
-  },
-  tipText: {
+  setName: { fontSize: 16, color: "#fff", fontWeight: "600" },
+  seriesName: {
     fontSize: 13,
     color: "rgba(255,255,255,0.5)",
-    marginTop: 14,
-    textAlign: "center",
+    marginBottom: 12,
   },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 8 },
+  hp: { fontSize: 18, fontWeight: "700", color: "#fff" },
+  typesRow: { flexDirection: "row", gap: 6 },
+  typeBadge: { paddingHorizontal: 12, paddingVertical: 4, borderRadius: 16 },
+  typeText: {
+    color: "#fff",
+    fontSize: 12,
+    fontWeight: "700",
+    textTransform: "uppercase",
+  },
+  cardId: { fontSize: 12, color: "rgba(255,255,255,0.3)", marginTop: 8 },
+
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#fff",
+    marginBottom: 12,
+    alignSelf: "flex-start",
+  },
+  altMatch: {
+    flexDirection: "row",
+    alignItems: "center",
+    width: "100%",
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "rgba(255,255,255,0.06)",
+  },
+  altName: { fontSize: 14, color: "#fff", fontWeight: "600" },
+  altSet: { fontSize: 12, color: "rgba(255,255,255,0.5)" },
+  altDist: { fontSize: 14, color: "rgba(255,255,255,0.4)", fontWeight: "600" },
+
+  errorText: { fontSize: 16, color: "#ff6b6b", textAlign: "center" },
 
   btn: {
-    marginTop: 24,
+    marginTop: 12,
     backgroundColor: "#e94560",
     paddingHorizontal: 32,
     paddingVertical: 16,
